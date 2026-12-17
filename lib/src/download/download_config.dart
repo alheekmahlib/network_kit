@@ -40,7 +40,7 @@ class DownloadNotifications {
 class DownloadConfig {
   const DownloadConfig({
     this.notifications = const {},
-    this.androidForegroundThresholdMb = 10,
+    this.androidForegroundThresholdMb,
     this.onCompleted,
     this.onFailed,
   });
@@ -48,9 +48,13 @@ class DownloadConfig {
   /// نصوص الإشعارات لكل مجموعة (`DownloadRequest.group`).
   final Map<String, DownloadNotifications> notifications;
 
-  /// على Android: الملفات الأكبر من هذا الحجم (ميغابايت) تعمل كخدمة أمامية
-  /// فلا يقطعها النظام بعد تسع دقائق. يتطلب إشعار `running` للمجموعة.
-  final int androidForegroundThresholdMb;
+  /// على Android: الملفات الأكبر من هذا الحجم (ميغابايت) تعمل كخدمة أمامية.
+  ///
+  /// null (الافتراضي) يعطّل الخدمة الأمامية: يعمل التحميل عبر WorkManager،
+  /// ولأن كل تحميل قابل للإيقاف فإنه يُستأنف تلقائيًا بعد كل دورة من دورات
+  /// الدقائق التسع، دون حاجة لأذونات FOREGROUND_SERVICE أو تصريح في Google
+  /// Play. التفعيل يتطلب إشعار `running` للمجموعة وإعداد AndroidManifest.
+  final int? androidForegroundThresholdMb;
 
   /// يُستدعى عند اكتمال أي تحميل، ويشمل ذلك ما اكتمل والتطبيق مغلق
   /// (يُبلَّغ عنه عند `init` التالي). مناسب لفك الضغط أو التحقق من الملف.

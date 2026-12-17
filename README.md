@@ -131,6 +131,18 @@ shows the right progress immediately.
 
 ```xml
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+```
+
+That is all by default. Downloads run through WorkManager; since every task
+allows pausing, Android's 9-minute limit only pauses a large download and it
+resumes automatically in the next cycle. No foreground service, so no
+`FOREGROUND_SERVICE` permission and no Play Console declaration.
+
+Optional: set `androidForegroundThresholdMb` to run files above that size as
+a foreground service (`dataSync`). This needs a `running` notification for the
+group, and in the manifest:
+
+```xml
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
 <application ...>
@@ -140,11 +152,6 @@ shows the right progress immediately.
     tools:node="merge" />
 </application>
 ```
-
-(add `xmlns:tools="http://schemas.android.com/tools"` to `<manifest>`).
-Files larger than `androidForegroundThresholdMb` (default 10 MB) run as a
-foreground service when the group has a `running` notification, so Android
-does not stop them after 9 minutes.
 
 ### iOS — `ios/Runner/AppDelegate.swift`
 

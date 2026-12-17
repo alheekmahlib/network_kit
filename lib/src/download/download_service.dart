@@ -69,25 +69,13 @@ class DownloadService {
     // الاستماع قبل start حتى لا تفوتنا تحديثات ما اكتمل في الخلفية.
     _subscription = fd.updates.listen(_onUpdate);
 
-    for (final entry in config.notifications.entries) {
-      final n = entry.value;
-      fd.configureNotificationForGroup(
-        entry.key,
-        running: _notification(n.running),
-        complete: _notification(n.complete),
-        error: _notification(n.error),
-        paused: _notification(n.paused),
-        progressBar: n.progressBar,
-      );
-    }
+    setNotifications(config.notifications);
 
+    final threshold = config.androidForegroundThresholdMb;
     await fd.configure(
-      androidConfig: [
-        (
-          Config.runInForegroundIfFileLargerThan,
-          config.androidForegroundThresholdMb,
-        ),
-      ],
+      androidConfig: threshold == null
+          ? [(Config.runInForeground, Config.never)]
+          : [(Config.runInForegroundIfFileLargerThan, threshold)],
     );
 
     // استعادة آخر حالة محفوظة لتعرض الواجهة التقدم فور الإقلاع؛
@@ -104,8 +92,71 @@ class DownloadService {
 
   Future<void> _ensureInitialized() => _initFuture ?? init();
 
+  /// يضبط نصوص الإشعارات لكل مجموعة أو يحدّثها. استدعِه بعد تحميل الترجمة
+  /// أو عند تغيير لغة التطبيق؛ يسري على التحميلات التي تبدأ بعده.
+  void setNotifications(Map<String, DownloadNotifications> notifications) {
+    final fd = _fd;
+    for (final entry in notifications.entries) {
+      final n = entry.value;
+      fd.configureNotificationForGroup(
+        entry.key,
+        running: _notification(n.running),
+        complete: _notification(n.complete),
+        error: _notification(n.error),
+        paused: _notification(n.paused),
+        progressBar: n.progressBar,
+      );
+    }
+  }
+
   static TaskNotification? _notification(DownloadNotificationText? text) =>
       text == null ? null : TaskNotification(text.title, text.body);
+
+  /// يبدأ التحميل (أو يكمله) وينتظر انتهاءه، ويُرجع الحالة النهائية:
+  /// `completed` أو `failed` أو `notFound` أو `canceled`.
+  ///
+  /// التحميل نفسه يجري عبر النظام، فيستمر إن خرج المستخدم من التطبيق،
+  /// ويكتمل هذا الانتظار عند العودة. إن أُغلق التطبيق كليًا يبقى التحميل
+  /// محفوظًا، واستدعاء [download] مجددًا يكمله ولا يبدأ من الصفر.
+  ///
+  /// مناسب للخطوات المتسلسلة (تحميل ثم فك ضغط). أوقفه بـ [cancel].
+  Future<DownloadState> download(
+    DownloadRequest request, {
+    bool redownload = false,
+    void Function(DownloadState state)? onUpdate,
+  }) async {
+    final completer = Completer<DownloadState>();
+    // الاشتراك قبل الإضافة حتى لا تفوت حالة تصل بسرعة.
+    final subscription = updatesFor(request.id).listen((state) {
+      onUpdate?.call(state);
+      if (state.status.isFinal && !completer.isCompleted) {
+        completer.complete(state);
+      }
+    });
+    try {
+      final accepted = await enqueue(request, redownload: redownload);
+      final now = stateOf(request.id);
+      if (!completer.isCompleted) {
+        if (!accepted) {
+          completer.complete(
+            now ??
+                DownloadState(
+                  id: request.id,
+                  group: request.group,
+                  status: DownloadStatus.failed,
+                  error: 'enqueue rejected',
+                ),
+          );
+        } else if (now != null && now.status.isFinal) {
+          // اكتمل فورًا لأن الملف موجود مسبقًا.
+          completer.complete(now);
+        }
+      }
+      return await completer.future;
+    } finally {
+      await subscription.cancel();
+    }
+  }
 
   /// يبدأ التحميل أو يكمله:
   /// - إن كان جاريًا لا يفعل شيئًا.
